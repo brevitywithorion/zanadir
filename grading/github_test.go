@@ -3314,6 +3314,28 @@ jobs:
 
 // molecule test exits non-zero if any stage fails (#882); installing Molecule
 // runs nothing.
+func TestBehaveAndCucumberGradeCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"behave":                                    Enforcing,
+		"python -m behave tests/e2e/features":       Enforcing,
+		"bundle exec cucumber":                      Enforcing,
+		"npx cucumber-js --tags 'not @broken'":      Enforcing,
+		"bundle exec cucumber || true":              Advisory,
+		"bundle exec cucumber --dry-run --strict":   "",
+		"pip install behave":                        "",
+		"npm install --save-dev @cucumber/cucumber": "",
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  bdd:
+    steps:
+      - run: `+run+`
+`)
+		assert.Equal(t, expected, verdicts["Unit Tests"], run)
+	}
+}
+
 func TestMoleculeTestGradesCorrectly(t *testing.T) {
 	for run, expected := range map[string]Verdict{
 		"molecule test":            Enforcing,

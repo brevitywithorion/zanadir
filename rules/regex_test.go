@@ -3743,6 +3743,38 @@ func TestRuleRegexPrecision(t *testing.T) {
 			shouldMatch:    []string{"irongut/CodeCoverageSummary"},
 			shouldNotMatch: []string{"irongut/CodeCoverageSummary-extra", "actions/checkout"},
 		},
+		{
+			ruleID: "behave-rule",
+			shouldMatch: []string{
+				"behave",
+				"behave --format progress2 features/",
+				"behave features/lint.feature",
+				"python -m behave tests/e2e/features",
+				"coverage run --source=satpy -m behave satpy/tests/features",
+				"poetry run python -m behave tests/integration --tags @smoke --stop",
+				"uv run behave",
+			},
+			shouldNotMatch: []string{
+				"behave-django",
+				"cat behave.ini",
+			},
+		},
+		{
+			ruleID: "cucumber-rule",
+			shouldMatch: []string{
+				"cucumber",
+				"bundle exec cucumber",
+				"bundle exec cucumber features/products/",
+				"npx cucumber-js --tags 'not @broken'",
+				"./node_modules/.bin/cucumber-js --no-strict --exit",
+				"xvfb-run -a npx cucumber-js -c test/desktop/cucumber.mjs",
+			},
+			shouldNotMatch: []string{
+				"gem install cucumber-rails",
+				"cat cucumber.yml",
+				"cucumber-tag-expressions",
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -3862,6 +3894,8 @@ func TestRuleUnlessExceptsLookalikeCommands(t *testing.T) {
 			"R CMD check --no-manual --no-tests --as-cran workflowr_*.tar.gz", "R CMD check --install=fake pkg_1.0.tar.gz",
 			`R CMD check c("--no-manual", "--no-tests")`, `R CMD check c('--no-tests', '--as-cran')`,
 		},
+		"behave-rule":   {"behave -d features/"},
+		"cucumber-rule": {"bundle exec cucumber --dry-run --strict", "npx cucumber-js --dry-run"},
 	} {
 		rule := findRule(t, rs, id)
 		for _, command := range excepted {
