@@ -14,9 +14,11 @@ import (
 // without running them.
 func Commands(script string) []string {
 	var commands []string
+	vars := map[string]string{}
 	for _, command := range split(joinContinuations(script), true) {
 		if command = strings.TrimSpace(command); command != "" {
-			commands = append(commands, command)
+			recordAssignment(vars, command)
+			commands = append(commands, expandCommand(command, vars))
 		}
 	}
 	return commands
@@ -546,6 +548,7 @@ func statements(script string) []statement {
 	var relaxed []bool
 	var raw []string
 	errexit := true
+	vars := map[string]string{}
 	text := joinContinuations(script)
 	textReraise, lineStart := lastReraise(text), 0
 	for _, line := range strings.Split(text, "\n") {
@@ -565,7 +568,8 @@ func statements(script string) []statement {
 			}
 			start = end[1]
 
-			inner, masked, outer := substitutions(command)
+			recordAssignment(vars, command)
+			inner, masked, outer := substitutions(expandCommand(command, vars))
 			words := Words(outer)
 			if trimmed := strings.TrimSpace(command); trimmed == "" || strings.HasPrefix(trimmed, "#") {
 				continue

@@ -1642,3 +1642,43 @@ func TestCompareReadsTheMergeSettingsForTheBase(t *testing.T) {
 	require.NoError(t, h.Execute(&config.Config{Dir: dir, CompareDir: base, RequiredChecks: true, Output: config.OutputJSON, Out: &buf}))
 	assert.Equal(t, []remote.Repository{{Owner: "o", Name: "r"}, {Owner: "o", Name: "r"}}, *asked)
 }
+
+func TestAnalyseRecognisesPreCommitThroughShellArray(t *testing.T) {
+	h, err := Setup()
+	require.NoError(t, err)
+	dir := testrepo.Write(t, map[string]string{
+		".git/HEAD": "ref: refs/heads/main\n",
+		".pre-commit-config.yaml": `repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.11.0
+    hooks:
+      - id: ruff-check
+  - repo: https://github.com/Yelp/detect-secrets
+    rev: v1.5.0
+    hooks:
+      - id: detect-secrets
+`,
+		".github/workflows/ci.yml": `on: pull_request
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          if [ "$PYTHON_SETUP" = true ]; then
+            runner=(uv run --active pre-commit)
+          else
+            runner=(uvx --from pre-commit==4.6.2 pre-commit)
+          fi
+          "${runner[@]}" run --all-files
+`,
+	})
+	result, err := h.analyse(&config.Config{Dir: dir}, func(string, ...interface{}) {}, nil)
+	require.NoError(t, err)
+
+	verdictByCategory := map[string]string{}
+	for _, covered := range result.covered {
+		verdictByCategory[covered.Category] = covered.Verdict
+	}
+	assert.Equal(t, "enforcing", verdictByCategory[string(models.Linter)])
+	assert.Equal(t, "enforcing", verdictByCategory[string(models.Secrets)])
+}

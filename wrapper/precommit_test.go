@@ -88,3 +88,31 @@ func TestPreCommitMarksWhatHooksRun(t *testing.T) {
 	assert.Equal(t, []string{"ZANADIR_PRECOMMIT_HOOK=1 stylua || true"}, expand(t, files, "pre-commit run --all-files || true"))
 	assert.Equal(t, []string{"stylua ."}, expand(t, files, "make fmt"), "only a hook is marked")
 }
+
+func TestPreCommitThroughShellArrayOrVariable(t *testing.T) {
+	files := map[string]string{".pre-commit-config.yaml": precommitConfig, "Makefile": "lint:\n\tgolangci-lint run\n"}
+	want := hooked("gitleaks", "zizmor --min-severity medium", "make lint", "golangci-lint run", "actionlint")
+
+	arrayScript := `if [ "$PYTHON_SETUP" = true ]; then
+  runner=(uv run --active pre-commit)
+else
+  runner=(uvx --from pre-commit==4.6.2 pre-commit)
+fi
+"${runner[@]}" run --all-files`
+	assert.Equal(t, want, expand(t, files, arrayScript))
+
+	scalarScript := "runner=\"uv run --active pre-commit\"\n$runner run --all-files"
+	assert.Equal(t, want, expand(t, files, scalarScript))
+
+	swallowedScript := "runner=(pre-commit)\n\"${runner[@]}\" run --all-files || true"
+	assert.Equal(t, []string{
+		"ZANADIR_PRECOMMIT_HOOK=1 gitleaks || true",
+		"ZANADIR_PRECOMMIT_HOOK=1 zizmor --min-severity medium || true",
+		"ZANADIR_PRECOMMIT_HOOK=1 make lint || true",
+		"ZANADIR_PRECOMMIT_HOOK=1 golangci-lint run || true",
+		"ZANADIR_PRECOMMIT_HOOK=1 actionlint || true",
+	}, expand(t, files, swallowedScript))
+
+	dynamicScript := "runner=$(which pre-commit)\n\"$runner\" run --all-files"
+	assert.Nil(t, expand(t, files, dynamicScript))
+}

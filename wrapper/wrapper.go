@@ -234,6 +234,28 @@ func (e *Expander) within(dir, path string) (string, bool) {
 // runPrefixes start another program: "uv run tox" runs tox.
 var runPrefixes = map[string]bool{"uv": true, "poetry": true, "pdm": true, "pipx": true, "rye": true}
 
+// uvValueFlags take a value before the command in "uv run", "uv tool run", and "uvx".
+var uvValueFlags = map[string]bool{
+	"--from": true, "--with": true, "-w": true, "--with-editable": true, "--with-requirements": true,
+	"--python": true, "-p": true, "--directory": true, "-C": true, "--project": true,
+	"--index": true, "--index-url": true, "--extra-index-url": true, "--default-index": true,
+	"--package": true, "--extra": true, "--group": true, "--env-file": true,
+}
+
+func skipUVFlags(words []string) []string {
+	for len(words) > 0 && strings.HasPrefix(words[0], "-") {
+		flag := words[0]
+		words = words[1:]
+		if flag == "--" {
+			break
+		}
+		if !strings.Contains(flag, "=") && uvValueFlags[flag] && len(words) > 0 {
+			words = words[1:]
+		}
+	}
+	return words
+}
+
 func unwrap(words []string) []string {
 	for len(words) > 0 && (words[0] == "if" || words[0] == "elif" || words[0] == "while" || words[0] == "until" || words[0] == "!") {
 		words = words[1:]
@@ -241,10 +263,19 @@ func unwrap(words []string) []string {
 	words = shell.Unwrap(words)
 	switch {
 	case len(words) > 2 && runPrefixes[words[0]] && words[1] == "run":
+		isUV := words[0] == "uv"
 		words = words[2:]
-		for len(words) > 0 && strings.HasPrefix(words[0], "-") {
-			words = words[1:]
+		if isUV {
+			words = skipUVFlags(words)
+		} else {
+			for len(words) > 0 && strings.HasPrefix(words[0], "-") {
+				words = words[1:]
+			}
 		}
+	case len(words) > 3 && words[0] == "uv" && words[1] == "tool" && words[2] == "run":
+		words = skipUVFlags(words[3:])
+	case len(words) > 1 && words[0] == "uvx":
+		words = skipUVFlags(words[1:])
 	case len(words) > 2 && strings.HasPrefix(words[0], "python") && words[1] == "-m":
 		words = words[2:]
 	case len(words) > 1 && (words[0] == "npx" || words[0] == "bunx" || words[0] == "corepack"):

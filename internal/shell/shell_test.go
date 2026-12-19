@@ -498,3 +498,47 @@ func TestLines(t *testing.T) {
 	assert.Equal(t, []string{"set -e", "ruff check . || true", "go test    ./...", "cat > config.yml <<EOF", "if ! mypy .; then exit 1; fi"}, shell.Lines(script))
 	assert.Empty(t, shell.Lines("\n# only\n"))
 }
+
+func TestCommandsExpandsSimpleRunnerVariables(t *testing.T) {
+	arrayScript := `if [ "$PYTHON_SETUP" = true ]; then
+  runner=(uv run --active pre-commit)
+else
+  runner=(uvx --from pre-commit==4.6.2 pre-commit)
+fi
+"${runner[@]}" run --all-files`
+	assert.Contains(t, shell.Commands(arrayScript), "uvx --from pre-commit==4.6.2 pre-commit run --all-files")
+
+	scalarScript := "runner=\"uv run pre-commit\"\n$runner run --all-files\n\"$runner\" run --all-files\n\"${runner}\" run --all-files"
+	cmds := shell.Commands(scalarScript)
+	assert.Equal(t, []string{
+		`runner="uv run pre-commit"`,
+		"uv run pre-commit run --all-files",
+		"uv run pre-commit run --all-files",
+		"uv run pre-commit run --all-files",
+	}, cmds)
+
+	appendScript := "runner=(uv run)\nrunner+=(pre-commit)\n\"${runner[@]}\" run --all-files"
+	assert.Contains(t, shell.Commands(appendScript), "uv run pre-commit run --all-files")
+
+	inlineIf := `if [ "$A" = 1 ]; then runner=(pre-commit); fi; "${runner[@]}" run --all-files`
+	assert.Contains(t, shell.Commands(inlineIf), "pre-commit run --all-files")
+
+	envPrefix := "runner=(pre-commit)\nCI=1 \"${runner[@]}\" run --all-files"
+	assert.Contains(t, shell.Commands(envPrefix), "CI=1 pre-commit run --all-files")
+
+	// Dynamic assignments stay unexpanded, and reassigning dynamically clears prior literals.
+	dynamicScript := "runner=$(which pre-commit)\n\"$runner\" run --all-files"
+	assert.Contains(t, shell.Commands(dynamicScript), `"$runner" run --all-files`)
+
+	overwrittenScript := "runner=(pre-commit)\nrunner=(\"$CUSTOM\")\n\"${runner[@]}\" run --all-files"
+	assert.Contains(t, shell.Commands(overwrittenScript), `"${runner[@]}" run --all-files`)
+
+	// Non-command positions are not expanded.
+	argScript := "runner=(pre-commit)\necho \"$runner\""
+	assert.Contains(t, shell.Commands(argScript), `echo "$runner"`)
+
+	// Swallowed sees expanded variable invocations too.
+	isPreCommit := func(c string) bool { return strings.Contains(c, "pre-commit run") }
+	assert.False(t, shell.Swallowed(arrayScript, isPreCommit))
+	assert.True(t, shell.Swallowed(arrayScript+" || true", isPreCommit))
+}
