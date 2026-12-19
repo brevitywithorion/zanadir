@@ -4728,3 +4728,29 @@ jobs:
 		assert.Equal(t, tc.expected, verdicts[tc.category], tc.step)
 	}
 }
+
+func TestLcovGrcovKcovCoverageGradesEnforcing(t *testing.T) {
+	for _, tc := range []struct {
+		run      string
+		expected Verdict
+	}{
+		{"sudo lcov --capture --directory . --output-file coverage.info", Enforcing},
+		{"RUSTUP_TOOLCHAIN=nightly grcov . --binary-path ./target/debug/ -o lcov.info", Enforcing},
+		{"kcov --include-pattern=src coverage ./tests/run.sh", Enforcing},
+		{`lcov --remove coverage.info "/usr/*" -o coverage.info`, ""},
+		{"cargo install grcov", ""},
+	} {
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", `
+on: pull_request
+jobs:
+  check:
+    steps:
+      - run: `+tc.run+`
+`)
+		if tc.expected == "" {
+			assert.NotContains(t, verdicts, "Coverage", tc.run)
+			continue
+		}
+		assert.Equal(t, tc.expected, verdicts["Coverage"], tc.run)
+	}
+}
